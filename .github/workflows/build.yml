@@ -1,0 +1,56 @@
+name: build-doom
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Exigir o IWAD original (sem Freedoom)
+        run: |
+          FOUND=""
+          for f in doom.wad doom1.wad doom2.wad plutonia.wad tnt.wad; do
+            if [ -f "$f" ]; then FOUND="$FOUND $f"; fi
+          done
+          if [ -z "$FOUND" ]; then
+            echo "::error::Nenhum IWAD na raiz do repositório."
+            exit 1
+          fi
+          echo "IWADs encontrados:$FOUND"
+          if [ -f doom1.wad ]; then
+            echo "5b2e249b9c5133ec987b3ea77596381dc0d6bc1d  doom1.wad" | sha1sum -c - || { echo "::error::doom1.wad não é a v1.9 original."; exit 1; }
+          fi
+
+      - name: Dependências
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake build-essential libsdl2-dev libsdl2-mixer-dev libsdl2-image-dev libsdl2-net-dev
+
+      - uses: mymindstorm/setup-emsdk@v14
+
+      - name: prboomx.wad (build nativo + conferência do SHA1)
+        run: |
+          mkdir build_native && cd build_native
+          cmake .. -DCMAKE_BUILD_TYPE=Release
+          make -j4
+          echo "c3946ca57137c974e474abf8201994dcc00d463d  prboomx.wad" | sha1sum -c -
+          cp prboomx.wad ../wasm/fs/prboomx.wad
+
+      - name: Copiar IWAD(s) para o sistema de arquivos do wasm
+        run: |
+          for f in doom.wad doom1.wad doom2.wad plutonia.wad tnt.wad; do
+            if [ -f "$f" ]; then cp "$f" "wasm/fs/$f"; fi
+          done
+          ls -la wasm/fs
+
+      - name: Build WebAssembly (arquivo único)
+        run: |
+          mkdir build && cd build
+          emcmake cmake .. -DCMAKE_BUILD_TYPE=Release -DSINGLE_HTML_FILE=1
+          make -j4
+          ls -la
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: doom
+          path: build/index.html
